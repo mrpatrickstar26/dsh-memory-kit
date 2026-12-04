@@ -1,33 +1,47 @@
-# memory-kit — каркас памяти рабочей папки
+# dsh-memory-kit
 
-Репозиторий содержит **только структуру** памяти: папки, схему, шаблоны заметок и инструмент
-поиска `mem`. Литература, книги, ГОСТы и заметки сюда не попадают — они живут в рабочей папке
-и в git не уезжают.
+Skeleton of a file-based memory system for **DeepSeek Harness (DSH)**: an Obsidian vault used as a
+library of project cards, topic literature and a journal, plus a small FTS5 search tool.
 
-## Что внутри
+**Structure only.** No notes, books, standards or personal data — those live in your working folder
+and never enter this repository.
 
-| Путь | Что |
+## What's inside
+
+| Path | Purpose |
 |---|---|
-| `skeleton\Библиотека\` | каркас библиотеки: карта, схема, шаблоны, пустые разделы |
-| `skeleton\tools\` | `mem_index.py` и `mem.cmd` — сквозной поиск по `*.md` рабочей папки |
-| `setup.ps1` | разворачивает каркас в выбранной папке |
+| `skeleton/Библиотека/` | vault skeleton: map, schema, note templates, empty sections |
+| `skeleton/tools/` | `mem_index.py` + `mem.cmd` — full-text search across `*.md` |
+| `setup.ps1` | deploys the skeleton into a target folder |
 
-## Как развернуть на новом компьютере
+Folder names inside the skeleton are Russian (`Библиотека` = library, `Проекты` = projects,
+`Темы` = topics, `Журнал` = journal, `Система` = system) because the vault is used in Russian.
+Rename them if you prefer — nothing in the code depends on those names.
+
+## Requirements
+
+- Windows with PowerShell 5.1+ (the setup script is Windows-only)
+- Python 3.9+ available as `py -3`
+- Obsidian (desktop)
+- Optional: **MCP Server** plugin for Obsidian (zhuwenq) — lets an agent read and write the vault over MCP
+
+## Install
 
 ```powershell
-git clone <адрес-репозитория> memory-kit
-cd memory-kit
-powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Target "C:\Users\<вы>\Desktop\Project DSH Test"
+git clone https://github.com/mrpatrickstar26/dsh-memory-kit.git
+cd dsh-memory-kit
+powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Target "C:\path\to\working-folder"
 ```
 
-Если папка `Библиотека` уже существует, скрипт остановится: перезапись — только с `-Force`.
+An existing `Библиотека` folder is never overwritten unless `-Force` is passed.
 
-## Что сделать после разворота
+## After setup
 
-1. Obsidian → «Открыть папку как хранилище» → выбрать рабочую папку.
-2. Настройки → Сторонние плагины → установить **MCP Server** (zhuwenq), порт `27123`, требуется авторизация.
-3. В плагине задать `blacklist`: `_tmp/`, `node_modules/`, `__pycache__/`, `reports/`, `.memory/`.
-4. В профиль DSH (`~/.dsh/profiles/desktop/cordis.patch.yml`) добавить MCP-сервер:
+1. Obsidian → **Open folder as vault** → pick the working folder.
+2. Settings → Community plugins → install **MCP Server** (zhuwenq). Default port `27123`, auth required.
+   The token lives in `.obsidian/plugins/mcp-server/data.json`.
+3. In the plugin settings set `blacklist` to `_tmp/`, `node_modules/`, `__pycache__/`, `reports/`, `.memory/`.
+4. Add an MCP server to the DSH profile (`~/.dsh/profiles/desktop/cordis.patch.yml`):
 
 ```yaml
 - insert:
@@ -38,7 +52,7 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Target "C:\Users\<вы>\De
         transport: streamable-http
         url: 'http://127.0.0.1:27123/mcp'
         headers:
-          Authorization: 'Bearer <токен из data.json плагина>'
+          Authorization: 'Bearer <token from data.json>'
         toolCallTimeoutMs: 30000
         startupTimeoutMs: 20000
         failOnStartupError: false
@@ -47,11 +61,39 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Target "C:\Users\<вы>\De
           maxAttempts: 5
 ```
 
-5. Перезапустить DSH, проверить инструмент `mcp__obsidian__describe_vault`.
-6. Собрать индекс: `tools\mem.cmd build`.
+5. Restart DSH and check the `mcp__obsidian__describe_vault` tool.
+6. Build the search index: `tools\mem.cmd build`.
 
-## Правило обновления
+## Search tool
 
-Схема и шаблоны — копии тех, что лежат в рабочей библиотеке. Правя `Система\схема-памяти.md`
-или шаблон, скопируйте изменение в `skeleton\` (или попросите агента «обнови каркас»).
-`tools\mem_index.py` в каркасе — тот же файл, что в рабочей папке.
+```
+py -3 tools/mem_index.py build | update | status
+py -3 tools/mem_index.py search "query" [--project NAME] [--topic NAME] [--corpus vault|repo|root]
+                                       [--limit 8] [--json]
+```
+
+It indexes every `*.md` under the working folder and skips `_tmp`, `.memory`, `node_modules`, `.git`,
+`.obsidian` and `memory-kit`. The database is `.memory/workspace.db`; `search` and `status` open it
+read-only when the folder is not writable.
+
+Output format: `path:line [section] (project | topic | corpus)`.
+
+## Note schema
+
+See `skeleton/Библиотека/Система/schema.md` (Russian). Frontmatter fields:
+`type` (`project`, `decision`, `research`, `literature`, `note`, `journal`, `index`), `date`, `status`,
+`project`, `topic`, `source`, `tags`.
+
+## Keeping the kit in sync
+
+`schema.md` and the templates are copies of the ones in the working library. After editing them there,
+copy the change back into `skeleton/` (or ask your agent to "refresh the kit"). On deploy `setup.ps1`
+renames `schema.md` to `схема-памяти.md`, so the vault never holds two notes with the same name.
+
+## Русская версия
+
+[README.ru.md](README.ru.md)
+
+## License
+
+MIT — see [LICENSE](LICENSE).
