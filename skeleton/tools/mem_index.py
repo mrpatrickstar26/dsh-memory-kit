@@ -202,7 +202,7 @@ def locate(rel: str, tokens: list[str]) -> tuple[int, str]:
     for i, line in enumerate(text.splitlines(), 1):
         if line.startswith("#"):
             heading = line.lstrip("#").strip()
-        elif any(t in norm(line) for t in tokens):
+        if any(t in norm(line) for t in tokens):
             return i, heading
     return 0, ""
 
