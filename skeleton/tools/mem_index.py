@@ -14,6 +14,10 @@ r"""mem_index.py — сквозной полнотекстовый индекс 
     py -3 tools/mem_index.py status                # что в индексе
     py -3 tools/mem_index.py search "запрос" [--project LCM] [--topic геодезия]
                                            [--corpus vault|repo|root] [--limit 8] [--json]
+                                           [--no-update]
+
+search перед поиском сам догоняет изменения по mtime/size (как проектный индекс);
+--no-update отключает догон и ищет по последней сборке.
 
 База: `.memory\\workspace.db` в корне рабочей папки (каталог скрытый, не коммитится).
 Если запись недоступна, search/status открывают базу только для чтения.
@@ -38,14 +42,16 @@ SKIP_DIRS = {".git", "_tmp", "node_modules", "__pycache__", ".obsidian",
              "memory-kit"}
 VAULT_DIR = "Библиотека"
 
+SCHEMA_VERSION = "2"   # 2: колонка code — код проекта из карточки (LCM), не только папка
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS files (
     path TEXT PRIMARY KEY, mtime REAL, size INTEGER,
-    project TEXT, topic TEXT, kind TEXT, corpus TEXT);
+    project TEXT, code TEXT, topic TEXT, kind TEXT, corpus TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS notes USING fts5(
     title, headings, tags, body,
-    path UNINDEXED, project UNINDEXED, topic UNINDEXED,
+    path UNINDEXED, project UNINDEXED, code UNINDEXED, topic UNINDEXED,
     kind UNINDEXED, corpus UNINDEXED,
     tokenize = 'unicode61 remove_diacritics 2');
 """
@@ -107,16 +113,55 @@ def collect() -> list[Path]:
     return found
 
 
+def schema_ok(conn: sqlite3.Connection) -> bool:
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
+    except sqlite3.Error:
+        return False
+    return bool(row and row[0] == SCHEMA_VERSION)
+
+
 def connect(write: bool) -> sqlite3.Connection:
     if write:
         DB_DIR.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(DB_PATH)
         conn.executescript(SCHEMA)
+        if not schema_ok(conn):
+            # старая база: таблицы не пересоздадутся сами (IF NOT EXISTS)
+            conn.execute("DROP TABLE IF EXISTS notes")
+            conn.execute("DROP TABLE IF EXISTS files")
+            conn.executescript(SCHEMA)
+        conn.execute("INSERT OR REPLACE INTO meta VALUES ('schema', ?)", (SCHEMA_VERSION,))
         return conn
     uri = f"file:{DB_PATH.as_posix()}?mode=ro"
     if not DB_PATH.exists():
         raise SystemExit(f"индекса нет: {DB_PATH}\n  постройте его: py -3 tools/mem_index.py build")
     return sqlite3.connect(uri, uri=True)
+
+
+_PROJECT_CODES: dict[str, str] | None = None
+
+
+def project_codes() -> dict[str, str]:
+    """Код проекта из его карточки в библиотеке: LayerCycleManager → LCM.
+
+    Папка проекта — надёжный якорь (у документов репозитория нет frontmatter),
+    а код `project: LCM` пишется только в карточке. Поэтому фильтр `--project`
+    должен понимать оба имени, а не только имя папки.
+    """
+    global _PROJECT_CODES
+    if _PROJECT_CODES is not None:
+        return _PROJECT_CODES
+    codes: dict[str, str] = {}
+    base = ROOT / VAULT_DIR / "Проекты"
+    if base.is_dir():
+        for card in base.glob("*/00 Карточка*.md"):
+            fm, _unused = parse_frontmatter(read_text(card))
+            code = fm.get("project", "").strip()
+            if code:
+                codes[card.parent.name] = code
+    _PROJECT_CODES = codes
+    return codes
 
 
 def index_one(conn: sqlite3.Connection, path: Path) -> None:
@@ -129,19 +174,23 @@ def index_one(conn: sqlite3.Connection, path: Path) -> None:
     project, corpus = corpus_of(rel)
     topic = fm.get("topic", "")
     kind = fm.get("type", "")
+    code = fm.get("project", "").strip() or project_codes().get(project, "")
     conn.execute("INSERT OR REPLACE INTO notes "
-                 "(title, headings, tags, body, path, project, topic, kind, corpus) "
-                 "VALUES (?,?,?,?,?,?,?,?,?)",
+                 "(title, headings, tags, body, path, project, code, topic, kind, corpus) "
+                 "VALUES (?,?,?,?,?,?,?,?,?,?)",
                  (title, " | ".join(heads), tags, norm(body),
-                  str(rel).replace("\\", "/"), project, topic, kind, corpus))
+                  str(rel).replace("\\", "/"), project, code, topic, kind, corpus))
     stat = path.stat()
-    conn.execute("INSERT OR REPLACE INTO files (path, mtime, size, project, topic, kind, corpus) "
-                 "VALUES (?,?,?,?,?,?,?)",
+    conn.execute("INSERT OR REPLACE INTO files "
+                 "(path, mtime, size, project, code, topic, kind, corpus) "
+                 "VALUES (?,?,?,?,?,?,?,?)",
                  (str(rel).replace("\\", "/"), stat.st_mtime, stat.st_size,
-                  project, topic, kind, corpus))
+                  project, code, topic, kind, corpus))
 
 
 def build() -> None:
+    global _PROJECT_CODES
+    _PROJECT_CODES = None
     conn = connect(True)
     conn.execute("DELETE FROM notes")
     conn.execute("DELETE FROM files")
@@ -155,7 +204,9 @@ def build() -> None:
     print(f"база: {DB_PATH}")
 
 
-def update() -> None:
+def update(quiet: bool = False) -> None:
+    global _PROJECT_CODES
+    _PROJECT_CODES = None
     conn = connect(True)
     known = {row[0]: (row[1], row[2]) for row in conn.execute("SELECT path, mtime, size FROM files")}
     changed = removed = 0
@@ -176,7 +227,8 @@ def update() -> None:
     conn.execute("INSERT OR REPLACE INTO meta VALUES ('last_build', datetime('now','localtime'))")
     conn.commit()
     conn.close()
-    print(f"обновлено: {changed}, удалено: {removed}")
+    if not quiet:
+        print(f"обновлено: {changed}, удалено: {removed}")
 
 
 def status() -> None:
@@ -190,7 +242,8 @@ def status() -> None:
         print(f"  {corpus}: {count}")
     for project, count in conn.execute(
             "SELECT project, count(*) FROM files WHERE project != '' GROUP BY project"):
-        print(f"  проект {project}: {count}")
+        code = project_codes().get(project, "")
+        print(f"  проект {project}{f' ({code})' if code else ''}: {count}")
     conn.close()
 
 
@@ -207,18 +260,30 @@ def locate(rel: str, tokens: list[str]) -> tuple[int, str]:
     return 0, ""
 
 
-def search(query: str, project: str, topic: str, corpus: str, limit: int, as_json: bool) -> None:
+def search(query: str, project: str, topic: str, corpus: str, limit: int, as_json: bool,
+           no_update: bool = False) -> None:
+    if not DB_PATH.exists():
+        build()
+    elif not no_update:
+        try:
+            update(quiet=True)
+        except (OSError, sqlite3.Error) as exc:
+            print(f"индекс не обновлён: {exc}", file=sys.stderr)
     conn = connect(False)
+    if not schema_ok(conn):
+        conn.close()
+        build()
+        conn = connect(False)
     tokens = [norm(t) for t in re.findall(r"\w+", query) if len(t) > 1]
     if not tokens:
         raise SystemExit("пустой запрос")
     fts = " ".join(tokens)
-    sql = ("SELECT path, project, topic, corpus, title, "
+    sql = ("SELECT path, project, code, topic, corpus, title, "
            "bm25(notes, 10, 4, 6, 1) AS score FROM notes WHERE notes MATCH ?")
     params: list = [fts]
     if project:
-        sql += " AND project = ?"
-        params.append(project)
+        sql += " AND (project = ? OR code = ?)"
+        params += [project, project]
     if topic:
         sql += " AND topic = ?"
         params.append(topic)
@@ -231,9 +296,9 @@ def search(query: str, project: str, topic: str, corpus: str, limit: int, as_jso
         rows = conn.execute(sql, [" OR ".join(tokens)] + params[1:] + [limit]).fetchall()
     conn.close()
     out = []
-    for path, proj, top, corp, title, score in rows:
+    for path, proj, code, top, corp, title, score in rows:
         line, heading = locate(path, tokens)
-        out.append({"path": path, "project": proj, "topic": top or "",
+        out.append({"path": path, "project": proj, "code": code, "topic": top or "",
                     "corpus": corp, "line": line, "section": heading,
                     "score": round(score, 3)})
     if as_json:
@@ -246,7 +311,7 @@ def search(query: str, project: str, topic: str, corpus: str, limit: int, as_jso
         bits = [item["path"] + (f":{item['line']}" if item["line"] else "")]
         if item["section"]:
             bits.append(f"[{item['section']}]")
-        meta = item["project"] or item["topic"] or item["corpus"]
+        meta = item["code"] or item["project"] or item["topic"] or item["corpus"]
         print(" ".join(bits) + f"  ({meta})")
 
 
@@ -267,6 +332,7 @@ def main() -> None:
     p.add_argument("--corpus", default="", choices=["", "vault", "repo", "root"])
     p.add_argument("--limit", type=int, default=8)
     p.add_argument("--json", action="store_true")
+    p.add_argument("--no-update", action="store_true")
     args = parser.parse_args()
     if args.cmd == "build":
         build()
@@ -275,9 +341,8 @@ def main() -> None:
     elif args.cmd == "status":
         status()
     else:
-        if not DB_PATH.exists():
-            build()
-        search(args.query, args.project, args.topic, args.corpus, args.limit, args.json)
+        search(args.query, args.project, args.topic, args.corpus, args.limit, args.json,
+               args.no_update)
 
 
 if __name__ == "__main__":
