@@ -1,4 +1,4 @@
-﻿# setup.ps1 — разворачивает каркас памяти в выбранной папке.
+# setup.ps1 — разворачивает каркас памяти в выбранной папке.
 # Запуск:  powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Target "C:\путь\к\рабочей папке"
 [CmdletBinding()]
 param(
@@ -37,4 +37,4 @@ Write-Host "  1. Obsidian: 'Открыть папку как хранилище'
 Write-Host "  2. Сторонние плагины -> MCP Server (zhuwenq), порт 27123,"
 Write-Host "     blacklist: _tmp/ node_modules/ __pycache__/ reports/ .memory/"
 Write-Host "  3. Профиль DSH: добавить MCP-сервер obsidian (готовый блок в README.md)"
-Write-Host "  4. Построить индекс: tools\mem.cmd build"
+Write-Host "  4. Построить индекс: tools\mem-all.cmd build"

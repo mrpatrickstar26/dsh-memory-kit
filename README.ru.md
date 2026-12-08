@@ -11,7 +11,7 @@
 | Путь | Что |
 |---|---|
 | `skeleton\Библиотека\` | каркас библиотеки: карта, схема, шаблоны, пустые разделы |
-| `skeleton\tools\` | `mem_index.py` и `mem.cmd` — сквозной поиск по `*.md` рабочей папки |
+| `skeleton\tools\` | `mem_index.py` и `mem-all.cmd` — сквозной поиск по `*.md` рабочей папки |
 | `setup.ps1` | разворачивает каркас в выбранной папке |
 
 ## Как развернуть на новом компьютере
@@ -50,7 +50,7 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1 -Target "C:\Users\<вы>\De
 ```
 
 5. Перезапустить DSH, проверить инструмент `mcp__obsidian__describe_vault`.
-6. Собрать индекс: `tools\mem.cmd build`.
+6. Собрать индекс: `tools\mem-all.cmd build`.
 
 ## Правило обновления
 

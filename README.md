@@ -11,7 +11,7 @@ and never enter this repository.
 | Path | Purpose |
 |---|---|
 | `skeleton/Библиотека/` | vault skeleton: map, schema, note templates, empty sections |
-| `skeleton/tools/` | `mem_index.py` + `mem.cmd` — full-text search across `*.md` |
+| `skeleton/tools/` | `mem_index.py` + `mem-all.cmd` — full-text search across `*.md` |
 | `setup.ps1` | deploys the skeleton into a target folder |
 
 Folder names inside the skeleton are Russian (`Библиотека` = library, `Проекты` = projects,
@@ -62,7 +62,7 @@ An existing `Библиотека` folder is never overwritten unless `-Force` i
 ```
 
 5. Restart DSH and check the `mcp__obsidian__describe_vault` tool.
-6. Build the search index: `tools\mem.cmd build`.
+6. Build the search index: `tools\mem-all.cmd build`.
 
 ## Search tool
 

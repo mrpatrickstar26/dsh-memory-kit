@@ -1,5 +1,5 @@
 @echo off
-rem mem.cmd - wrapper over tools\mem_index.py (UTF-8 output, run from any folder)
+rem mem-all.cmd - workspace index (all *.md) over tools\mem_index.py
 setlocal
 chcp 65001 >nul
 set PYTHONUTF8=1
